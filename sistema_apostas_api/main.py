@@ -7,6 +7,7 @@ import uvicorn
 from database import create_db_and_tables, get_db
 import crud
 from routers import users
+from routers import matches
 
 
 @asynccontextmanager
@@ -31,6 +32,7 @@ app = FastAPI(
 )
 
 app.include_router(users.router)
+app.include_router(matches.router)
 
 
 @app.get("/", tags=["Root"])

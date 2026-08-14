@@ -5,8 +5,6 @@ from datetime import datetime
 import enum
 
 # --- Enums (copiados de models.py, se necessário, ou redefinidos para Pydantic) ---
-# Se você já tem enums no models.py, pode importá-los ou redefini-los aqui.
-# Para simplicidade e para evitar dependência circular inicial, vamos redefini-los.
 
 class StatusPartidaEnum(str, enum.Enum):
     agendada = "agendada"
@@ -34,6 +32,10 @@ class TipoUsuarioEnum(str, enum.Enum):
     usuario = "usuario"
     admin = "admin"
 
+class StatusUsuarioEnum(str, enum.Enum):
+    ativo = "ativo"
+    inativo = "inativo"
+
 # --- Schemas para Entidades (Base, Create, Update, Response) ---
 
 # Movimentacao_Pontos
@@ -54,7 +56,7 @@ class MovimentacaoPontos(MovimentacaoPontosBase):
     data_hora: datetime
 
     class Config:
-        from_attributes = True # Permite que o Pydantic leia dados de um ORM (SQLAlchemy)
+        from_attributes = True
 
 # Conta_Pontos
 class ContaPontosBase(BaseModel):
@@ -67,7 +69,7 @@ class ContaPontos(ContaPontosBase):
     id_conta: int
     id_usuario: int
     data_atualizacao: datetime
-    movimentacoes: List[MovimentacaoPontos] = [] # Inclui movimentações aninhadas
+    movimentacoes: List[MovimentacaoPontos] = []
 
     class Config:
         from_attributes = True
@@ -79,27 +81,27 @@ class UsuarioBase(BaseModel):
     cpf: str = Field(..., pattern=r"^\d{3}\.\d{3}\.\d{3}-\d{2}$")
     data_nascimento: datetime
     login: str = Field(..., min_length=3, max_length=50)
-    status: str = "ativo" # Default para novo usuário
-    tipo_usuario: TipoUsuarioEnum = TipoUsuarioEnum.usuario # Default
+    status: StatusUsuarioEnum = StatusUsuarioEnum.ativo
+    tipo_usuario: TipoUsuarioEnum = TipoUsuarioEnum.usuario
 
 class UsuarioCreate(UsuarioBase):
-    senha: str = Field(..., min_length=8) # Senha é necessária na criação
+    senha: str = Field(..., min_length=8)
 
-class UsuarioUpdate(UsuarioBase):
+class UsuarioUpdate(BaseModel):
     nome: Optional[str] = None
     email: Optional[EmailStr] = None
     cpf: Optional[str] = None
     data_nascimento: Optional[datetime] = None
     login: Optional[str] = None
-    status: Optional[str] = None
+    status: Optional[StatusUsuarioEnum] = None
     tipo_usuario: Optional[TipoUsuarioEnum] = None
-    senha: Optional[str] = None # Permite atualizar a senha
+    senha: Optional[str] = None
 
 class Usuario(UsuarioBase):
     id_usuario: int
-    senha_hash: str # Não expomos a senha, mas sim o hash (apenas para debug/admin, idealmente não seria exposto)
-    conta: Optional[ContaPontos] = None # Inclui a conta de pontos aninhada
-    apostas: List["Aposta"] = [] # Forward reference para Aposta
+    senha_hash: str
+    conta: Optional[ContaPontos] = None
+    apostas: List["Aposta"] = []
 
     class Config:
         from_attributes = True
@@ -115,14 +117,13 @@ class FaseCreate(FaseBase):
 
 class Fase(FaseBase):
     id_fase: int
-    # grupos: List["Grupo"] = [] # Evitar dependência circular aqui por enquanto
 
     class Config:
         from_attributes = True
 
 # Grupo
 class GrupoBase(BaseModel):
-    nome: str = Field(..., min_length=1, max_length=10) # Ex: "A", "B", "C"
+    nome: str = Field(..., min_length=1, max_length=10)
 
 class GrupoCreate(GrupoBase):
     id_fase: int
@@ -130,7 +131,6 @@ class GrupoCreate(GrupoBase):
 class Grupo(GrupoBase):
     id_grupo: int
     id_fase: int
-    # selecoes: List["Selecao"] = [] # Evitar dependência circular aqui por enquanto
 
     class Config:
         from_attributes = True
@@ -177,18 +177,30 @@ class PartidaUpdate(BaseModel):
 
 class Partida(PartidaBase):
     id_partida: int
-    selecao_a_obj: Optional[Selecao] = None # Objeto Selecao aninhado
-    selecao_b_obj: Optional[Selecao] = None # Objeto Selecao aninhado
+    selecao_a_obj: Optional[Selecao] = None
+    selecao_b_obj: Optional[Selecao] = None
 
     class Config:
         from_attributes = True
 
+# Schemas auxiliares para ações administrativas sobre Partida
+class PartidaLiquidar(BaseModel):
+    gols_a: int = Field(..., ge=0)
+    gols_b: int = Field(..., ge=0)
+
+class PartidaCancelar(BaseModel):
+    motivo: str = Field(..., min_length=3, max_length=255)        
+
 # Aposta
+# IMPORTANTE: este schema NÃO possui id_usuario de propósito.
+# O id_usuario da aposta deve ser sempre extraído do usuário autenticado
+# via Depends(auth.get_current_active_user) dentro do router, nunca aceito
+# como campo vindo do corpo da requisição enviado pelo cliente.
 class ApostaBase(BaseModel):
     id_partida: int
     palpite: PalpiteEnum
     pontos_apostados: float = Field(..., gt=0)
-    multiplicador: int = Field(1, ge=1) # Multiplicador padrão 1, mínimo 1
+    multiplicador: int = Field(1, ge=1)
 
 class ApostaCreate(ApostaBase):
     pass
@@ -200,7 +212,7 @@ class Aposta(ApostaBase):
     retorno_potencial: float
     status: StatusApostaEnum
     data_hora: datetime
-    partida: Optional[Partida] = None # Inclui a partida aninhada
+    partida: Optional[Partida] = None
 
     class Config:
         from_attributes = True
@@ -229,6 +241,5 @@ class RankingEntry(BaseModel):
         from_attributes = True
 
 # --- Forward References para resolver dependências circulares ---
-# Isso é necessário para que Pydantic possa resolver tipos que se referenciam mutuamente.
 Usuario.model_rebuild()
 Aposta.model_rebuild()

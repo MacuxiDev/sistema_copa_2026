@@ -77,6 +77,23 @@ def get_usuarios(db: Session, skip: int = 0, limit: int = 100):
 def get_partida(db: Session, id_partida: int):
     return db.query(models.Partida).filter(models.Partida.id_partida == id_partida).first()
 
+def create_partida(db: Session, partida: schemas.PartidaCreate):
+    db_partida = models.Partida(
+        id_fase=partida.id_fase,
+        id_selecao_a=partida.id_selecao_a,
+        id_selecao_b=partida.id_selecao_b,
+        num_jogo=partida.num_jogo,
+        data_hora=partida.data_hora,
+        status=schemas.StatusPartidaEnum.agendada,
+        odd_a=partida.odd_a,
+        odd_b=partida.odd_b,
+        odd_empate=partida.odd_empate,
+    )
+    db.add(db_partida)
+    db.commit()
+    db.refresh(db_partida)
+    return db_partida
+
 def get_partidas_agendadas(db: Session, id_usuario: int, skip: int = 0, limit: int = 5):
     # Retorna partidas agendadas que o usuário ainda não apostou
     subquery = db.query(models.Aposta.id_partida).filter(models.Aposta.id_usuario == id_usuario).subquery()
